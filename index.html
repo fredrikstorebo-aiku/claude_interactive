@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V/f motor start explorer</title>
+<meta name="claude:search" content="Interactive explainer of a constant V/f motor start controller for a medium voltage drive. Scrub through a simulated start-up and see which lines of the code act, move the settings, and explore the S-curve, V/f curve, current limit, rotating voltage arrow and DC removal. White page with a deep petrol title band and line charts. Also: control system simulator, code walkthrough.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f2024);--ink:light-dark(#10262b,#e9f1f1);--mute:light-dark(#51666b,#9fb4b7);--line:light-dark(#d5dfe0,#29424a);--zone:light-dark(#eaf3f2,#152c31);--band:light-dark(#07404b,#062a32);--ph:light-dark(#07404b,#1f6f7e);--out:light-dark(#257de0,#338ced);--meas:light-dark(#f47230,#e76624);--third:light-dark(#00b894,#00a888)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(16px,calc((100% - 1240px)/2),4vw)}.zone{background:var(--zone)}
+h1,h2,h3{font-family:"Barlow Semi Condensed",Barlow,sans-serif;line-height:1.08;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,48px);font-weight:700}h2{font-size:clamp(26px,3vw,36px);font-weight:700}h3{font-size:19px;font-weight:600}
+p{margin:10px 0 0;max-width:68ch}code,pre{font:13px/1.5 "JetBrains Mono",ui-monospace,monospace}
+code{overflow-wrap:anywhere}
+button,input{font:inherit;color:inherit}button{min-height:44px;padding:6px 16px;border:1px solid var(--line);background:var(--bg);border-radius:4px;cursor:pointer}
+button[aria-pressed=true]{background:var(--band);color:#fff;border-color:var(--band)}
+:focus-visible{outline:3px solid var(--meas);outline-offset:2px}
+input[type=range]{width:100%;height:28px;margin:0;accent-color:var(--out)}
+.row{display:flex;flex-wrap:wrap;gap:8px}.mute{color:var(--mute)}.small{font-size:14px}
+figure{margin:0}figcaption{display:flex;flex-wrap:wrap;gap:2px 16px;font-size:14px;align-items:baseline}figcaption b{font-size:15px;font-weight:600;margin-right:4px}
+figcaption span{white-space:nowrap}figcaption i{display:inline-block;width:16px;border-top:3px solid;vertical-align:4px;margin-right:5px}figcaption u{text-decoration:none;font-weight:600;font-variant-numeric:tabular-nums}
+svg{display:block;width:100%;touch-action:pan-y}svg text{font:13px Barlow,sans-serif;fill:var(--mute)}
+.two{display:grid;gap:24px 40px;margin-top:22px}@media(min-width:900px){.two{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}}
+.ctl{display:grid;gap:14px;align-content:start}.ctl label{display:grid;grid-template-columns:1fr auto;font-size:15px}.ctl label input{grid-column:1/-1}.ctl output{font-weight:600;font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>header{background:var(--band);color:#fff}header p{color:#d3e6e8}header strong{color:#fff}</style>
+<header class="band" style="padding-block:28px">
+<h1>How the V/f controller starts the motor</h1>
+<p>Every 0.1 ms the function <code>vfController</code> decides how fast the voltage should rotate and how strong it should be. Pick a start-up below, then drag along the charts to see what the code is doing at that moment.</p>
+<p class="small"><strong>Test version only.</strong> The magnetism limit uses the measured motor voltage, which a real subsea drive does not have. The settings and the motor here are <strong>assumed</strong>, because the real <code>Param.CTRL.VF</code> values are not in the file. Use the page to learn the logic, not to tune the drive.</p>
+</header>
+
+<style>
+#run{padding-top:22px}#now{background:var(--zone);padding:16px 18px;border-radius:6px;align-self:start}
+#lanes{display:grid;gap:12px;align-content:start}.tl{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;margin-top:14px}
+#tv{font-weight:600;font-variant-numeric:tabular-nums;min-width:5em;text-align:right}
+.step{padding:11px 0;border-top:1px solid var(--line)}.step:first-of-type{border:0}.step h3{font-size:16px}.step p{margin:2px 0 4px;font-size:15px;line-height:1.35}
+.step pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.4;color:var(--mute)}
+.bar{display:grid;grid-template-columns:9.6em 1fr 4.4em;gap:8px;font-size:14px;align-items:center;font-variant-numeric:tabular-nums}.bar s{display:block;height:10px;background:var(--out);border-radius:0 4px 4px 0}.bar span:last-child{text-align:right}
+</style>
+<main>
+<section class="band" id="run">
+<div class="row" id="presets" role="group" aria-label="Start-up examples"></div>
+<p id="story" style="min-height:3em"></p>
+<div class="tl"><button id="play">Play</button><input type="range" id="time" min="0" max="1000" value="330" aria-label="Moment in the start-up"><span id="tv"></span></div>
+<div class="two" style="margin-top:12px">
+ <div id="lanes">
+  <svg id="strip" height="78" role="img" aria-label="Start-up steps and active limits over time"></svg>
+  <figure id="cF"></figure><figure id="cV"></figure><figure id="cI"></figure><figure id="cM"></figure>
+  <p class="small mute" style="margin:0">Blue is what the controller sends out. Orange is what comes back from the motor. Dashed is a plan or a limit. All curves are simulated.</p>
+ </div>
+ <div id="now" aria-label="What the code is doing now"></div>
+</div>
+</section>
+
+<section class="band zone">
+<h2>The planned speed-up is an S-curve</h2>
+<p>The frequency starts gently, climbs steadily and lands gently. <code>tJerk</code> sets how long each soft end lasts, so a longer soft end needs a steeper middle to finish in the same time.</p>
+<div class="two"><div style="display:grid;gap:14px"><figure id="cS"></figure><figure id="cA"></figure></div><div class="ctl" id="kS"></div></div>
+</section>
+
+<section class="band">
+<h2>Voltage follows frequency, with a push at low speed</h2>
+<p>A motor needs about 200 V per hertz to stay normally magnetised. At low speed the cable and windings eat much of that, so the code adds a boost. The step-up transformer sets a ceiling, and at the lowest frequencies the ceiling can take most of the boost away.</p>
+<div class="two"><div><div class="row" style="margin-bottom:10px"><button id="zLow" aria-pressed="true">Low speed</button><button id="zAll" aria-pressed="false">Full range</button></div><figure id="cB"></figure></div><div class="ctl" id="kB"></div></div>
+</section>
+
+<style>#rules{display:grid;gap:10px;margin-top:20px;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}#rules div{padding:14px 16px;border:2px solid var(--line);border-radius:6px;background:var(--bg)}#rules div.on{border-color:var(--meas)}#rules p{font-size:15px}#rules em{font-style:normal;font-weight:600;font-size:14px;visibility:hidden}#rules .on em{visibility:visible}</style>
+<section class="band zone">
+<h2>Too much current: the code backs off in three ways</h2>
+<p>Which one applies depends on the start-up step and on whether the frequency is already at its lowest. The outlined box is the one acting at the moment chosen in the run at the top.</p>
+<div id="rules">
+<div><h3>While magnetising</h3><p>Frequency is fixed, so only the <b>voltage</b> comes down. It comes back as soon as the current allows.</p><em>Acting now</em></div>
+<div><h3>While speeding up</h3><p>The S-curve clock <b>pauses</b> and the <b>frequency</b> drops, partly at once (<code>dfProp</code>) and partly slowly (<code>dfInt</code>).</p><em>Acting now</em></div>
+<div><h3>At the lowest frequency</h3><p>There is no frequency left to give, so the <b>voltage</b> comes down. It is given back slowly afterwards.</p><em>Acting now</em></div>
+</div>
+<div class="two"><div style="display:grid;gap:14px"><figure id="cK"></figure><figure id="cD"></figure></div><div class="ctl" id="kL"></div></div>
+</section>
+
+<style>#dial{max-width:340px;margin:auto;cursor:grab;touch-action:none}.arr{display:grid;gap:24px 40px;margin-top:22px}@media(min-width:760px){.arr{grid-template-columns:minmax(0,340px) minmax(0,1fr)}}</style>
+<section class="band">
+<h2>One rotating arrow becomes three phase voltages</h2>
+<p>The controller thinks in a single arrow with a length and a direction. Each phase voltage is that arrow’s shadow on an axis, and the three axes sit 120° apart. Drag the arrow round.</p>
+<div class="arr"><div><svg id="dial" viewBox="-170 -170 340 340" role="img" aria-label="Rotating voltage arrow with its projections on the three phase axes"></svg></div>
+<div style="display:grid;gap:14px;align-content:start"><figure id="cW"></figure>
+<div class="ctl"><label for="ang"><span>Direction <code>thetaV</code></span><output id="angO"></output><input type="range" id="ang" min="0" max="360" value="40"></label>
+<label for="len"><span>Length <code>vPk</code></span><output id="lenO"></output><input type="range" id="len" min="0" max="8165" step="5" value="6000"></label></div>
+<pre id="abc" style="margin:0;white-space:pre-wrap"></pre></div></div>
+</section>
+
+<section class="band zone">
+<h2>DC current is found by averaging, then pushed away</h2>
+<p>An AC current swings equally both ways and averages to zero. Whatever is left is DC, which is bad for transformers. The code builds an opposite DC voltage, but only above <code>fDcOn</code>, because slower AC does not average out properly.</p>
+<div class="two"><figure id="cC"></figure><div class="ctl" id="kC"></div></div>
+</section>
+
+<style>#set{display:grid;gap:12px 24px;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));margin-top:20px}#set label{display:grid;grid-template-columns:1fr 7.2em;gap:2px 10px;align-items:center;font-size:14px;line-height:1.3}#set input{font-size:16px;height:44px;width:100%;padding:0 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg)}#set code{display:block;font-weight:500}
+#edge{display:grid;gap:22px 40px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));margin-top:20px}#edge p{margin-top:6px}
+table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;width:100%}td,th{padding:6px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}.scroll{overflow-x:auto}summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:600}</style>
+<section class="band">
+<h2>Behaviour to know about</h2>
+<div id="edge">
+<div><h3>A stuck pump never times out</h3><p>If the motor does not break away, the current stays at the limit, the clock stays paused and the frequency stays at <code>fStart</code>. This function has no stall check or trip. Try “Stuck pump” at the top.</p></div>
+<div><h3>A low limit stops the run short</h3><p>If the load needs more current than <code>iLim</code> allows, the clock pauses for good and the motor settles below <code>fEnd</code>. The current-limit flag is the clearest sign.</p></div>
+<div><h3>The DC removal trusts the sensor</h3><p>A constant error in the current measurement looks like DC. The loop would then create a real DC current to cancel it. The correction voltages <code>vDcA</code> and <code>vDcB</code> also have no upper limit.</p></div>
+<div><h3>The magnetism flag is slow to clear</h3><p><code>status(3)</code> is 1 whenever any magnetism cut remains, even after the motor is back below its limit and the cut is only fading out.</p></div>
+</div>
+</section>
+
+<section class="band zone">
+<h2>All settings</h2>
+<p>Type your own <code>Param.CTRL.VF</code> values here and every chart follows. Only the 10 kV, 50 Hz, 0.1 ms, 1 s wait, 2 ms, 20 ms and 5 Hz values come from the comments in the code.</p>
+<div id="set"></div>
+<div class="row" style="margin-top:18px"><button id="reset">Reset all settings</button></div>
+<details><summary>The simulated run as a table</summary><div class="scroll"><table id="tab"></table></div></details>
+<details><summary>About the simulated motor</summary><p>A linear induction motor (10 kV, 190 A peak base) behind a cable, driving a pump whose torque grows with speed squared, plus breakaway friction. Iron saturation, cable capacitance, transformers and drive switching are left out, so real currents during over-magnetising would be higher. The controller is a direct translation of the MATLAB code, run at its real 0.1 ms step.</p></details>
+</section>
+</main>
+<script id="eng">
+// ---- Port of vfController.m. Same order, same names. ----
+const clamp=(x,lo,hi)=>Math.min(Math.max(x,lo),hi);
+function sCurve(tau,dF,T,tJ,Ts){
+  const tj=Math.min(Math.max(tJ,Ts),.5*T),a=dF/(T-tj);
+  if(tau<=0)return 0;
+  if(tau<tj)return a*tau*tau/(2*tj);
+  if(tau<T-tj)return a*tj/2+a*(tau-tj);
+  if(tau<T)return dF-a*(T-tau)*(T-tau)/(2*tj);
+  return dF;
+}
+function newMem(P){return{phase:P.tWait<=0?1:0,tPhase:0,tProfile:0,thetaV:0,iDcA:0,iDcB:0,vDcA:0,vDcB:0,iFilt:0,kVred:0,dfInt:0,kPsi:0,vMotorF:0,
+  fProfile:0,fOut:0,dfProp:0,Vbase:0,vCap:0,Vcapd:0,Vpsi:0,Vramp:0,V:0,lim:0,flux:0,dcOn:0,vA:0,vB:0}}
+// iA,iB and uA,uB are the currents and motor voltages after clarke()
+function vfStep(m,iA,iB,uA,uB,P){
+  const Ts=P.Ts,vPerHz=P.Vn/P.fn;
+  m.tPhase+=Ts;
+  m.iDcA+=Ts/P.tDc*(iA-m.iDcA); m.iDcB+=Ts/P.tDc*(iB-m.iDcB);
+  m.iFilt+=Ts/(P.tIfilt+Ts)*(Math.sqrt(iA*iA+iB*iB)-m.iFilt);
+  m.vMotorF+=Ts/(P.tIR+Ts)*(Math.sqrt(1.5*(uA*uA+uB*uB))-m.vMotorF);
+  if(m.phase===0&&m.tPhase>=P.tWait){m.phase=1;m.tPhase=0}
+  if(m.phase===1&&m.tPhase>=P.tMag){m.phase=2;m.tPhase=0}
+  if(m.phase===2&&m.tPhase>=P.tMagHold){m.phase=3;m.tPhase=0}
+  if(m.phase===0){m.vA=m.vB=0;return}
+  const iErr=m.iFilt-P.iLim,lim=iErr>0;
+  if(m.phase===3&&!lim)m.tProfile+=Ts;
+  const fProfile=P.fStart+sCurve(m.tProfile,P.fEnd-P.fStart,P.tAcc,P.tJerk,Ts);
+  let dfProp=0;
+  if(m.phase<=2)m.kVred=clamp(m.kVred+Ts*P.kiVLim*iErr/P.iLim,0,.9);
+  else{
+    if(lim&&fProfile+m.dfInt<=P.fStart+.01)m.kVred=Math.min(m.kVred+Ts*P.kiVLim*iErr/P.iLim,.9);
+    else m.kVred=Math.max(m.kVred-.1*Ts*P.kiVLim,0);
+    dfProp=-P.kpLim*Math.max(iErr,0);
+    m.dfInt=clamp(m.dfInt-P.kiLim*iErr*Ts,P.fStart-fProfile,0);
+  }
+  const fOut=Math.max(fProfile+m.dfInt+dfProp,P.fStart);
+  let V=P.Vboost*Math.max(0,1-fOut/P.fBoostEnd)+P.kVf*vPerHz*fOut;
+  m.Vbase=V; m.vCap=P.psiMaxCmdPu*vPerHz*fOut;
+  const cap=V>m.vCap; V=Math.min(V,m.vCap); m.Vcapd=V;
+  m.kPsi=clamp(m.kPsi+Ts*P.kiPsi*(m.vMotorF/fOut/vPerHz-P.psiMotorMaxPu),0,.8);
+  V*=1-m.kPsi; m.Vpsi=V;
+  if(m.phase===1)V*=Math.min(m.tPhase/P.tMag,1);
+  m.Vramp=V; V*=1-m.kVred; m.V=V;
+  const vPk=V*Math.sqrt(2/3);
+  m.thetaV=(m.thetaV+Ts*2*Math.PI*fOut)%(2*Math.PI);
+  const dcOn=fOut>P.fDcOn?1:0;
+  m.vDcA-=dcOn*P.kiDc*Ts*m.iDcA; m.vDcB-=dcOn*P.kiDc*Ts*m.iDcB;
+  m.vA=vPk*Math.cos(m.thetaV)+m.vDcA-dcOn*P.kpDc*m.iDcA;
+  m.vB=vPk*Math.sin(m.thetaV)+m.vDcB-dcOn*P.kpDc*m.iDcB;
+  m.fProfile=fProfile;m.fOut=fOut;m.dfProp=dfProp;m.lim=lim?1:0;m.flux=cap||m.kPsi>0?1:0;m.dcOn=dcOn;
+}
+// ---- Assumed settings: the real ones live in Param.CTRL.VF ----
+const P0={Ts:1e-4,Vn:10000,fn:50,tWait:1,tMag:1.5,tMagHold:1.5,fStart:3,fEnd:50,tAcc:12,tJerk:3,Vboost:500,fBoostEnd:15,kVf:1,
+  psiMaxCmdPu:1.6,psiMotorMaxPu:1.1,kiPsi:2,iLim:260,kiVLim:2,kpLim:.01,kiLim:.05,tIfilt:.002,tIR:.02,tDc:1,fDcOn:5,kpDc:1,kiDc:1};
+// ---- Stand-in plant: linear induction motor behind a cable, driving a pump ----
+const M0={load:.8,stick:.15,H:.6,Rc:.02,Lc:.05,vdc:0};
+function simulate(P,M,n=900){
+  const wb=2*Math.PI*50,Vb=10000*Math.sqrt(2/3),Ib=190,Zb=Vb/Ib;
+  const Rs=.01,Rr=.012,Ll=.1,Lm=3.5,Lr=Lm+Ll,kr=Lm/Lr,R=Rs+M.Rc,sL=Ll+M.Lc+kr*Ll,Ts=P.Ts;
+  const tEnd=Math.min(P.tWait+P.tMag+P.tMagHold+P.tAcc*1.35+3,90),N=Math.round(tEnd/Ts),every=Math.max(1,Math.floor(N/n));
+  const m=newMem(P);let ia=0,ib=0,fa=0,fb=0,w=0,ua=0,ub=0;
+  const keys=['phase','fProfile','fOut','V','vMotorF','iFilt','kPsi','kVred','dfInt','dfProp','lim','flux','dcOn','Vbase','vCap','Vcapd','Vpsi','Vramp','thetaV','tProfile','iDcA','iDcB','vDcA','vDcB'];
+  const o={t:[],speed:[],psi:[],idc:[],tEnd};keys.forEach(k=>o[k]=[]);
+  let oL=0,oF=0;const vd=M.vdc/Vb;
+  const d=(ia,ib,fa,fb,va,vb,w,q)=>{
+    const wr=w*wb;
+    q[2]=wb*(Rr*kr*ia-Rr/Lr*fa)-wr*fb; q[3]=wb*(Rr*kr*ib-Rr/Lr*fb)+wr*fa;
+    q[0]=(wb*(va-R*ia)-kr*q[2])/sL; q[1]=(wb*(vb-R*ib)-kr*q[3])/sL;
+  };
+  const a=[0,0,0,0],b=[0,0,0,0];
+  for(let k=0;k<=N;k++){
+    vfStep(m,ia*Ib,ib*Ib,ua*Vb,ub*Vb,P);
+    const on=m.phase>0?1:0,va=m.vA/Vb+on*vd,vb=m.vB/Vb;
+    d(ia,ib,fa,fb,va,vb,w,a);
+    d(ia+a[0]*Ts/2,ib+a[1]*Ts/2,fa+a[2]*Ts/2,fb+a[3]*Ts/2,va,vb,w,b);
+    ua=va-M.Rc*ia-M.Lc/wb*b[0]; ub=vb-M.Rc*ib-M.Lc/wb*b[1];
+    ia+=Ts*b[0];ib+=Ts*b[1];fa+=Ts*b[2];fb+=Ts*b[3];
+    const Te=kr*(fa*ib-fb*ia),TL=M.stick*Math.exp(-w/.02)+M.load*w*w;
+    w+=Ts*(Te-TL)/(2*M.H); if(w<0)w=0;
+    if(m.lim)oL=1;if(m.flux)oF=1;
+    if(k%every===0){
+      o.t.push(k*Ts);for(const q of keys)o[q].push(m[q]);
+      o.lim[o.lim.length-1]=m.phase?oL:0;o.flux[o.flux.length-1]=m.phase?oF:0;oL=oF=0;
+      o.speed.push(w*50);o.psi.push(m.phase?m.vMotorF/m.fOut/(P.Vn/P.fn):0);o.idc.push(Math.hypot(m.iDcA,m.iDcB));
+    }
+  }
+  return o;
+}
+</script><script>
+{
+const $=i=>document.getElementById(i),C={out:'var(--out)',meas:'var(--meas)',third:'var(--third)',mute:'var(--mute)'};
+let P={...P0},M={...M0},pre=0,T=null,R=null,DC=null,vdcDemo=60,zoom='low';
+const D={ // key:[meaning,unit,min,max,step]
+tWait:['Wait with zero voltage','s',0,5,.1],tMag:['Time to turn the voltage up','s',.1,6,.1],tMagHold:['Hold time after that','s',0,6,.1],
+fStart:['Lowest frequency','Hz',.5,8,.1],fEnd:['Final frequency','Hz',10,60,1],tAcc:['Speed-up time','s',1,40,.5],tJerk:['Length of each soft end','s',0,10,.1],
+Vn:['Normal motor voltage','V',1000,15000,100],fn:['Normal frequency','Hz',40,60,1],kVf:['V/f scaling','× normal',.7,1.3,.01],
+Vboost:['Boost at 0 Hz','V',0,1500,10],fBoostEnd:['Boost gone at','Hz',1,30,.5],psiMaxCmdPu:['Transformer ceiling','× normal V/Hz',1,3,.05],
+psiMotorMaxPu:['Motor magnetism limit','× normal V/Hz',.8,1.6,.01],kiPsi:['Magnetism cut speed','1/s',0,10,.1],
+iLim:['Current limit','A pk',60,400,5],kiVLim:['Voltage cut speed','1/s',0,10,.1],kpLim:['Quick frequency cut','Hz/A',0,.05,.001],kiLim:['Slow frequency cut','Hz/(A·s)',0,.3,.01],
+tIfilt:['Current smoothing','s',.0005,.05,.0005],tIR:['Voltage smoothing','s',.001,.2,.001],
+tDc:['DC averaging time','s',.1,5,.1],fDcOn:['DC removal starts above','Hz',0,20,.5],kpDc:['Quick DC correction','V/A',0,3,.1],kiDc:['Slow DC correction','V/(A·s)',0,3,.1]};
+const DM={load:['Pump load at full speed','× rated torque',0,1.1,.05],stick:['Breakaway friction','× rated torque',0,.8,.05]};
+const pres=[
+['Normal start',{},{},'Voltage ramps up, the motor breaks away at 3 Hz, then the frequency follows the S-curve. Early on, the magnetism limit trims the voltage because the boost is no longer needed once the motor turns.',.34],
+['Low current limit',{iLim:170},{},'The limit is set just below what the pump needs at full speed. The S-curve clock pauses near the top and the motor never quite reaches 50 Hz.',.75],
+['Ramp too fast',{tAcc:3,tJerk:.8,iLim:200},{H:1.5},'A heavy rotor is asked to speed up in 3 seconds. The current hits its limit, so the clock keeps pausing and the output falls behind the original schedule.',.62],
+['Stuck pump',{},{stick:.6},'Breakaway friction is too high for the available current. The controller holds the limit at 3 Hz and waits without end.',.4],
+['Strong boost',{Vboost:1200,psiMaxCmdPu:2.5},{},'With a big boost and a high transformer ceiling, the motor voltage per hertz goes far above normal. The magnetism limit then cuts more than half of the voltage.',.22],
+['DC offset',{},{vdc:60},'The drive leaks 60 V of DC. The current size ripples until the frequency passes 5 Hz, and then the DC removal takes it out.',.27]];
+const fmt=(v,d)=>v==null||!isFinite(v)?'–':(+v).toFixed(d).replace(/^-(0(\.0+)?)$/,'$1');
+const sf=v=>String(+(+v).toPrecision(4));
+// ---------- charts ----------
+const ch={};
+const nice=(lo,hi,n)=>{const s0=(hi-lo)/n,p=10**Math.floor(Math.log10(s0)),s=[1,2,2.5,5,10].map(k=>k*p).find(k=>k>=s0),a=[];for(let v=Math.ceil(lo/s-1e-9)*s;v<=hi+s*1e-6;v+=s)a.push(+v.toPrecision(10));return a};
+const ro=new ResizeObserver(es=>{for(const e of es){const c=ch[e.target.dataset.c];if(c&&Math.abs((c.w||0)-e.contentRect.width)>1)draw(c.id)}});
+function chart(id,o){
+  const f=$(id);let c=ch[id];
+  if(!c){c=ch[id]={id,cur:o.cur??0};f.innerHTML='<figcaption></figcaption><svg role="img"></svg>';c.svg=f.lastChild;c.svg.dataset.c=id;
+    const mv=e=>{const r=c.svg.getBoundingClientRect(),x=clamp((e.clientX-r.left-c.L)/(c.w-c.L-c.Rm),0,1)*(c.x[1]-c.x[0])+c.x[0];if(c.run)setT(x);else{c.cur=x;c.on?.(x);cursor(c)}};
+    c.svg.addEventListener('pointerdown',mv);c.svg.addEventListener('pointermove',e=>{if(!c.run||e.buttons||e.pointerType==='mouse')mv(e)});ro.observe(c.svg)}
+  Object.assign(c,o);
+  f.firstChild.innerHTML=`<b>${c.title}</b>`+c.s.map(s=>`<span><i style="border-color:${s.c};${s.dash?'border-top-style:dashed':''}"></i>${s.n} <u></u></span>`).join('');
+  c.svg.setAttribute('aria-label',c.title);c.us=[...f.querySelectorAll('u')];draw(id);
+}
+function draw(id){
+  const c=ch[id],w=c.w=c.svg.clientWidth;if(!w)return;const h=c.h||130,L=c.L=46,Rm=c.Rm=10,t=8,b=c.xl===false?8:24;
+  const X=c.X=v=>L+(v-c.x[0])/(c.x[1]-c.x[0])*(w-L-Rm);
+  let [lo,hi]=c.y||[0,0];if(!c.y){for(const s of c.s)for(const v of s.y)if(isFinite(v)){hi=Math.max(hi,v);lo=Math.min(lo,v)}hi=hi===lo?hi+1:hi+(hi-lo)*.06;if(lo<0)lo-=(hi-lo)*.06}
+  if(c.min&&hi-lo<c.min){if(hi<=c.min*.07)lo=hi-c.min;else hi=lo+c.min}
+  const Y=c.Y=v=>h-b-(v-lo)/(hi-lo)*(h-b-t);
+  let s='';for(const v of nice(lo,hi,3))s+=`<line x1="${L}" x2="${w-Rm}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-7}" y="${Y(v)+4}" text-anchor="end">${+v.toPrecision(6)}</text>`;
+  if(c.xl!==false){const tk=nice(c.x[0],c.x[1],w<460?4:8);tk.forEach((v,i)=>s+=`<text x="${X(v)}" y="${h-6}" text-anchor="${i==tk.length-1&&X(v)>w-30?'end':'middle'}">${+v.toPrecision(5)}${i==tk.length-1?' '+c.xu:''}</text>`)}
+  for(const m of c.marks||[])if(m.x>=c.x[0]&&m.x<=c.x[1])s+=`<line x1="${X(m.x)}" x2="${X(m.x)}" y1="${t}" y2="${h-b}" stroke="var(--mute)" stroke-dasharray="2 3"/><text x="${X(m.x)+6}" y="${t+12}" style="paint-order:stroke;stroke:var(--zone);stroke-width:4px">${m.t}</text>`;
+  for(const q of c.s){let d='',on=0;q.y.forEach((v,i)=>{if(!isFinite(v)){on=0;return}d+=(on?'L':'M')+X(c.xs[i]).toFixed(1)+' '+clamp(Y(v),-99,h+99).toFixed(1);on=1});s+=`<path d="${d}" fill="none" stroke="${q.c}" stroke-width="2" stroke-linejoin="round" ${q.dash?'stroke-dasharray="6 5"':''}/>`}
+  c.svg.setAttribute('height',h);c.svg.innerHTML=s+'<g></g>';c.g=c.svg.lastChild;cursor(c);
+}
+function cursor(c){
+  if(!c.g)return;const x=c.run?T:c.cur,i=clamp(Math.round((x-c.xs[0])/(c.xs[1]-c.xs[0])),0,c.xs.length-1),h=(c.h||130)-(c.xl===false?8:24);
+  c.g.innerHTML=`<line x1="${c.X(x)}" x2="${c.X(x)}" y1="4" y2="${h}" stroke="var(--ink)"/>`+c.s.map(s=>isFinite(s.y[i])?`<circle cx="${c.X(x)}" cy="${c.Y(s.y[i])}" r="4" fill="${s.c}" stroke="var(--bg)" stroke-width="2"/>`:'').join('');
+  c.s.forEach((s,k)=>c.us[k].textContent=fmt(s.y[i],c.d??1)+' '+c.u);
+}
+// ---------- the run ----------
+const names=['Wait','Turn up','Hold','Speed up'];
+function strip(){
+  const v=$('strip'),w=v.clientWidth;if(!R||!w)return;const L=46,X=t=>L+t/R.t.at(-1)*(w-L-10),seg=(a,want)=>{const o=[];let s=-1;a.forEach((q,i)=>{const on=want(q);if(on&&s<0)s=i;if(s>=0&&(!on||i==a.length-1)){o.push([R.t[s],R.t[i]]);s=-1}});return o};
+  let h='';for(let p=0;p<4;p++)for(const [a,b] of seg(R.phase,q=>q===p)){const x=X(a),W=X(b)-x;h+=`<rect x="${x}" y="0" width="${Math.max(W-2,1)}" height="26" fill="var(--ph)" opacity="${[.7,.8,.9,1][p]}"/>`+(W>names[p].length*7+8?`<text x="${x+7}" y="18" style="fill:#fff;font-weight:600">${names[p]}</text>`:'')}
+  [['lim','Current limit',40,'var(--meas)'],['flux','Magnetism limit',62,'var(--out)']].forEach(([k,n,y,c])=>{h+=`<line x1="${L}" x2="${w-10}" y1="${y}" y2="${y}" stroke="var(--line)"/>`;const g=seg(R[k],q=>q>0);for(const [a,b] of g)h+=`<rect x="${X(a)}" y="${y-5}" width="${Math.max(X(b)-X(a),2)}" height="10" fill="${c}"/>`;
+    const last=g.length?X(g.at(-1)[1]):L,room=w-10-last>130;h+=`<text x="${w-10}" y="${y+4}" text-anchor="end" style="font-weight:600;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:7px">${n}${g.length?'':' (idle)'}</text>`});
+  v.innerHTML=h+'<line id="sc" y1="0" y2="78" stroke="var(--ink)"/>';stripCur=()=>{const l=$('sc');l.setAttribute('x1',X(T));l.setAttribute('x2',X(T))};stripCur();
+}
+let stripCur=()=>{};
+const so=new ResizeObserver(strip);so.observe($('strip'));
+function drawRun(){
+  const x=[0,R.t.at(-1)],xs=R.t,b={run:1,x,xs,xu:'s',h:112},k=v=>xs.map(()=>v),mask=a=>a.map((v,i)=>R.phase[i]?v:NaN);
+  chart('cF',{...b,xl:false,title:'Frequency',u:'Hz',d:1,s:[{n:'schedule without pauses',y:mask(xs.map(t=>P.fStart+sCurve(t-P.tWait-P.tMag-P.tMagHold,P.fEnd-P.fStart,P.tAcc,P.tJerk,P.Ts))),c:C.mute,dash:1},{n:'motor speed',y:R.speed,c:C.meas},{n:'output',y:R.fOut,c:C.out}]});
+  chart('cV',{...b,xl:false,title:'Voltage, line to line',u:'V',d:0,s:[{n:'at the motor',y:R.vMotorF,c:C.meas},{n:'command',y:R.V,c:C.out}]});
+  chart('cI',{...b,xl:false,title:'Current size',u:'A',d:0,s:[{n:'limit',y:k(P.iLim),c:C.mute,dash:1},{n:'measured',y:R.iFilt,c:C.meas}]});
+  chart('cM',{...b,h:128,title:'Motor magnetism',u:'× normal',d:2,s:[{n:'limit',y:k(P.psiMotorMaxPu),c:C.mute,dash:1},{n:'measured',y:R.psi,c:C.meas}]});
+  chart('cK',{...b,h:140,title:'Voltage taken away',u:'%',d:1,min:10,s:[{n:'by the current limit',y:R.kVred.map(v=>v*100),c:C.meas},{n:'by the magnetism limit',y:R.kPsi.map(v=>v*100),c:C.out}]});
+  chart('cD',{...b,h:140,title:'Frequency taken away',u:'Hz',d:3,min:.1,s:[{n:'quick',y:R.dfProp,c:C.meas},{n:'slow',y:R.dfInt,c:C.out}]});
+  strip();
+  const ix=[];for(let t=0;t<=x[1];t+=1)ix.push(clamp(Math.round(t/(xs[1]-xs[0])),0,xs.length-1));
+  $('tab').innerHTML='<tr>'+['Time s','Step','Output Hz','Speed Hz','Command V','Motor V','Current A','Magnetism ×','Current limit','Magnetism limit'].map(q=>`<th>${q}</th>`).join('')+'</tr>'+ix.map(i=>'<tr>'+[fmt(xs[i],1),R.phase[i],fmt(R.fOut[i],2),fmt(R.speed[i],2),fmt(R.V[i],0),fmt(R.vMotorF[i],0),fmt(R.iFilt[i],0),fmt(R.psi[i],2),R.lim[i]?'yes':'no',R.flux[i]?'yes':'no'].map(q=>`<td>${q}</td>`).join('')+'</tr>').join('');
+}
+function setT(t){
+  if(!R)return;const end=R.t.at(-1);T=clamp(t,0,end);$('time').value=T/end*1000;$('tv').textContent=T.toFixed(2)+' s';
+  for(const k in ch)if(ch[k].run)cursor(ch[k]);stripCur();now();
+}
+function now(){
+  const i=clamp(Math.round(T/(R.t[1]-R.t[0])),0,R.t.length-1),g=k=>R[k][i],p=g('phase'),lim=g('iFilt')>P.iLim,low=g('fProfile')+g('dfInt')<=P.fStart+.01,St=[];
+  const act=!p||!lim?-1:p<3?0:low?2:1;[...$('rules').children].forEach((e,k)=>e.classList.toggle('on',k===act));
+  St.push(['Read the measurements','Current and motor voltage are turned into two smooth numbers.',`iFilt   = ${fmt(g('iFilt'),0)} A\nvMotorF = ${fmt(g('vMotorF'),0)} V`]);
+  const e=[P.tWait,P.tMag,P.tMagHold][p];
+  St.push([`Start-up step ${p}: ${names[p].toLowerCase()}`,['Zero voltage goes out and the rest of the code is skipped.','The voltage is turned up like a dimmer at the lowest frequency.','The voltage is full for this frequency. Magnetism builds and the motor breaks away.',g('tProfile')>=P.tAcc?'The S-curve is finished, so the frequency stays at its end value.':'The frequency follows the S-curve.'][p],
+   p<3?`if phase == ${p} && tPhase >= ${['P.tWait','P.tMag','P.tMagHold'][p]} (${sf(e)} s)`:`tProfile = ${fmt(g('tProfile'),2)} of ${sf(P.tAcc)} s`]);
+  if(p){
+   const c=[['Current is too high while magnetising, so the voltage is lowered.','kVred = clamp(kVred + Ts*P.kiVLim*iErr/P.iLim, 0, 0.9)'],['Current is too high, so the clock pauses and the frequency drops.','dfProp = -P.kpLim*max(iErr, 0)\ndfInt  = clamp(dfInt - P.kiLim*iErr*Ts, ...)'],['Current is too high at the lowest frequency, so the clock pauses and the voltage is lowered.','kVred = min(kVred + Ts*P.kiVLim*iErr/P.iLim, 0.9)']];
+   const a=act>=0?c[act]:p<3?['Current is fine. The frequency is held at its lowest value.','fOut = max(fProfile + dfInt + dfProp, P.fStart)']:['Current is fine, so the S-curve clock runs.','if phase == 3 && ~limActive, tProfile = tProfile + Ts; end'];
+   St.push(['Current limit and frequency',a[0],a[1]+`\nfOut = ${fmt(g('fOut'),2)} Hz`]);
+   const b=[['V/f plus boost','Vbase'],['Transformer ceiling','Vcapd'],['Magnetism cut','Vpsi'],['Turn-up ramp','Vramp'],['Current cut','V']],mx=g('Vbase')||1;
+   St.push(['How strong','The voltage that is left after each check:','',b.map(([n,k])=>`<div class="bar"><span>${n}</span><span><s style="width:${g(k)/mx*100}%"></s></span><span>${fmt(g(k),0)} V</span></div>`).join('')]);
+   St.push(['Make the three phases',`The arrow turns ${fmt(P.Ts*360*g('fOut'),2)}° each call. DC removal is ${g('dcOn')?'on':'off (only above '+sf(P.fDcOn)+' Hz)'}.`,'thetaV = mod(thetaV + Ts*2*pi*fOut, 2*pi)']);
+  }
+  $('now').innerHTML='<h2 style="font-size:22px;margin-bottom:4px">What the code is doing now</h2>'+St.map(([h,t,c,x])=>`<div class="step"><h3>${h}</h3><p>${t}</p>${x||''}${c?`<pre>${c}</pre>`:''}</div>`).join('');
+}
+// ---------- simple charts ----------
+function curves(){
+  const n=300,xs=[...Array(n+1)].map((_,i)=>i/n*P.tAcc),f=xs.map(t=>P.fStart+sCurve(t,P.fEnd-P.fStart,P.tAcc,P.tJerk,P.Ts));
+  const tj=Math.min(Math.max(P.tJerk,P.Ts),.5*P.tAcc),a=(P.fEnd-P.fStart)/(P.tAcc-tj);
+  chart('cS',{x:[0,P.tAcc],xs,xu:'s',xl:false,h:170,title:'Planned frequency',u:'Hz',cur:Math.min(ch.cS?.cur??P.tAcc*.3,P.tAcc),on:x=>{ch.cA.cur=x;cursor(ch.cA)},s:[{n:'fProfile',y:f,c:C.out}]});
+  chart('cA',{x:[0,P.tAcc],xs,xu:'s',h:130,title:'How fast it climbs',u:'Hz/s',d:2,cur:ch.cS.cur,on:x=>{ch.cS.cur=x;cursor(ch.cS)},s:[{n:'slope',y:xs.map(t=>a*clamp(Math.min(t,P.tAcc-t)/tj,0,1)),c:C.out}]});
+  const top=zoom==='low'?Math.min(P.fEnd,Math.max(12,P.fBoostEnd*1.25)):P.fEnd,fs=[...Array(n+1)].map((_,i)=>P.fStart+i/n*(top-P.fStart)),vh=P.Vn/P.fn;
+  const B=fs.map(q=>P.Vboost*Math.max(0,1-q/P.fBoostEnd)+P.kVf*vh*q),K=fs.map(q=>P.psiMaxCmdPu*vh*q);
+  chart('cB',{x:[P.fStart,top],xs:fs,xu:'Hz',h:300,title:'Voltage command',u:'V',d:0,cur:clamp(ch.cB?.cur??P.fStart+1,P.fStart,top),s:[{n:'transformer ceiling',y:K,c:C.mute,dash:1},{n:'V/f only, no boost',y:fs.map(q=>P.kVf*vh*q),c:C.third},{n:'command',y:B.map((v,i)=>Math.min(v,K[i])),c:C.out}],y:[0,Math.max(...B)*1.25]});
+}
+function dcChart(){
+  const x=[0,DC.on.t.at(-1)],j=DC.on.fOut.findIndex(v=>v>P.fDcOn);
+  chart('cC',{x,xs:DC.on.t,xu:'s',h:280,title:'DC current the code sees',u:'A',cur:ch.cC?.cur??x[1]*.4,marks:j>0?[{x:DC.on.t[j],t:'removal starts'}]:[],s:[{n:'removal off',y:DC.off.idc,c:C.meas},{n:'removal on',y:DC.on.idc,c:C.out}]});
+}
+// ---------- arrow ----------
+let ang=40,len=6000;
+function arrow(){
+  const r=ang*Math.PI/180,s=140/8165,cx=len*Math.cos(r),cy=len*Math.sin(r),cols=[C.out,C.meas,C.third],nm=['a','b','c'];
+  const v=[cx,-.5*cx+Math.sqrt(3)/2*cy,-.5*cx-Math.sqrt(3)/2*cy];let h=`<circle r="140" fill="none" stroke="var(--line)"/>`;
+  nm.forEach((n,k)=>{const q=k*2*Math.PI/3,ux=Math.cos(q),uy=-Math.sin(q),px=v[k]*s*ux,py=v[k]*s*uy;
+   h+=`<line x1="${-140*ux}" y1="${-140*uy}" x2="${140*ux}" y2="${140*uy}" stroke="var(--line)"/><line x1="${cx*s}" y1="${-cy*s}" x2="${px}" y2="${py}" stroke="var(--mute)" stroke-dasharray="3 4"/><line x2="${px}" y2="${py}" stroke="${cols[k]}" stroke-width="7" stroke-linecap="round"/><text x="${156*ux}" y="${156*uy+5}" text-anchor="middle" style="font-size:17px;font-weight:600;fill:var(--ink)">${n}</text>`});
+  const x=cx*s,y=-cy*s,b=Math.atan2(y,x);h+=`<line x2="${x}" y2="${y}" stroke="var(--ink)" stroke-width="3"/><path d="M${x} ${y}L${x-13*Math.cos(b-.4)} ${y-13*Math.sin(b-.4)}L${x-13*Math.cos(b+.4)} ${y-13*Math.sin(b+.4)}Z" fill="var(--ink)"/>`;
+  $('dial').innerHTML=h;$('ang').value=ang;$('len').value=len;$('angO').textContent=fmt(ang,0)+'°';$('lenO').textContent=fmt(len,0)+' V';
+  $('abc').textContent=`vA = vPk*cos(thetaV) = ${fmt(cx,0)} V\nvB = vPk*sin(thetaV) = ${fmt(cy,0)} V\na  = vA                       = ${fmt(v[0],0)} V\nb  = -0.5*vA + sqrt(3)/2*vB   = ${fmt(v[1],0)} V\nc  = -0.5*vA - sqrt(3)/2*vB   = ${fmt(v[2],0)} V`;
+  const xs=[...Array(181)].map((_,i)=>i*2);
+  chart('cW',{x:[0,360],xs,xu:'°',h:210,title:'One turn of the arrow',u:'V',d:0,y:[-8600,8600],on:x=>{ang=x;arrow()},s:nm.map((n,k)=>({n:'phase '+n,c:cols[k],y:xs.map(q=>len*Math.cos((q-120*k)*Math.PI/180))}))});
+  ch.cW.cur=ang;cursor(ch.cW);
+}
+let drag=0;const pt=e=>{const r=$('dial').getBoundingClientRect(),x=(e.clientX-r.left)/r.width*340-170,y=170-(e.clientY-r.top)/r.height*340;ang=(Math.atan2(y,x)*180/Math.PI+360)%360;arrow()};
+$('dial').onpointerdown=e=>{drag=1;$('dial').setPointerCapture(e.pointerId);pt(e)};$('dial').onpointermove=e=>drag&&pt(e);$('dial').onpointerup=$('dial').onpointercancel=()=>drag=0;
+$('ang').oninput=e=>{ang=+e.target.value;arrow()};$('len').oninput=e=>{len=+e.target.value;arrow()};
+// ---------- controls ----------
+const ctl=(box,keys)=>{$(box).innerHTML=keys.map(k=>{const m=k in DM,d=k==='vdc'?['DC leaking from the drive','V',0,150,5]:m?DM[k]:D[k];return`<label for="${box}${k}"><span>${d[0]}${m||k==='vdc'?'':` <code>${k}</code>`}</span><output></output><input type="range" id="${box}${k}" data-k="${k}" data-u="${d[1]}" min="${d[2]}" max="${d[3]}" step="${d[4]}"></label>`}).join('')};
+ctl('kS',['fStart','fEnd','tAcc','tJerk']);ctl('kB',['Vboost','fBoostEnd','kVf','psiMaxCmdPu']);ctl('kL',['iLim','kiVLim','kpLim','kiLim','load','stick']);ctl('kC',['vdc','fDcOn','kpDc','kiDc','tDc']);
+$('set').innerHTML=Object.entries(D).map(([k,d])=>`<label for="n${k}"><span><code>${k}</code>${d[0]}, ${d[1]}</span><input type="number" inputmode="decimal" id="n${k}" data-k="${k}" min="0" step="any"></label>`).join('');
+$('presets').innerHTML=pres.map((p,i)=>`<button data-i="${i}">${p[0]}</button>`).join('');
+const get=k=>k==='vdc'?vdcDemo:k in DM?M[k]:P[k];
+function sync(skip){
+  document.querySelectorAll('[data-k]').forEach(e=>{const v=get(e.dataset.k);if(e!==skip)e.value=v;if(e.type==='range')e.previousElementSibling.textContent=sf(v)+' '+e.dataset.u});
+  document.querySelectorAll('#presets button').forEach((b,i)=>b.setAttribute('aria-pressed',i===pre));$('story').textContent=pre<0?'Your own settings. '+(R&&R.fOut.at(-1)<P.fEnd-.05?'When the simulation stops, the output is at '+fmt(R.fOut.at(-1),1)+' Hz, short of the '+sf(P.fEnd)+' Hz target.':'The run reaches its target of '+sf(P.fEnd)+' Hz.'):pres[pre][3];
+}
+const pos=new Set(['tMag','fStart','tAcc','Vn','fn','fBoostEnd','psiMaxCmdPu','iLim','tDc','tIfilt','fEnd']);
+addEventListener('input',e=>{const k=e.target.dataset?.k;if(!k)return;let v=parseFloat(e.target.value);if(!isFinite(v)||v<0||(pos.has(k)&&v<=0))return;
+  if(k==='vdc')vdcDemo=v;else if(k in DM)M[k]=v;else P[k]=k==='tAcc'?clamp(v,.5,60):k==='tDc'?Math.max(v,.01):v;
+  if(k!=='vdc')pre=-1;stop();sync(e.target);curves();sim()});
+document.querySelector('#set').addEventListener('change',()=>sync());
+const pick=i=>{pre=i;P={...P0,...pres[i][1]};M={...M0,...pres[i][2]};want=pres[i][4];stop();sync();curves();sim()};
+$('presets').onclick=e=>{const b=e.target.closest('button');if(b)pick(+b.dataset.i)};$('reset').onclick=()=>pick(0);
+const z=q=>{zoom=q;$('zLow').setAttribute('aria-pressed',q==='low');$('zAll').setAttribute('aria-pressed',q==='all');curves()};$('zLow').onclick=()=>z('low');$('zAll').onclick=()=>z('all');
+$('time').oninput=e=>{stop();setT(e.target.value/1000*R.t.at(-1))};
+let raf=0,lt=0;function stop(){cancelAnimationFrame(raf);raf=0;$('play').textContent='Play'}
+const tick=q=>{const dt=Math.min(q-lt,60)/1000;lt=q;setT(T+dt*2);if(T>=R.t.at(-1))stop();else raf=requestAnimationFrame(tick)};
+$('play').onclick=()=>{if(!R)return;if(raf)return stop();if(T>=R.t.at(-1)-.01)setT(0);$('play').textContent='Pause';lt=performance.now();raf=requestAnimationFrame(tick)};
+// ---------- simulation runs in a worker so the page stays responsive ----------
+let want=pres[0][4],busy=false,next=null,W=null;
+const jobs=j=>({main:simulate(j.P,j.M),on:simulate(j.P,{...j.M,vdc:j.v}),off:simulate({...j.P,kpDc:0,kiDc:0},{...j.M,vdc:j.v})});
+function done(k,r){if(k==='main'){const frac=want??(T/(R?.t.at(-1)||1));want=null;R=r;T=frac*R.t.at(-1);drawRun();setT(T);sync(document.activeElement)}else DC={...DC,[k]:r};if(k==='off'){dcChart();busy=false;if(next){const n=next;next=null;go(n)}}}
+try{const u=URL.createObjectURL(new Blob([$('eng').textContent+`;onmessage=({data:j})=>{postMessage(['main',simulate(j.P,j.M)]);postMessage(['on',simulate(j.P,{...j.M,vdc:j.v})]);postMessage(['off',simulate({...j.P,kpDc:0,kiDc:0},{...j.M,vdc:j.v})])}`],{type:'text/javascript'}));W=new Worker(u);W.onmessage=e=>done(...e.data);W.onerror=()=>{W=null;busy=false;sim()}}catch{W=null}
+function go(j){busy=true;if(W)W.postMessage(j);else setTimeout(()=>{const o=jobs(j);for(const k of['main','on','off'])done(k,o[k])})}
+function sim(){const j={P:{...P},M:{...M},v:vdcDemo};if(busy)next=j;else go(j)}
+const hot=window.claude?.hot,boot=d=>{if(d?.P){P={...P0,...d.P};M={...M0,...d.M};pre=d.pre;vdcDemo=d.v;want=d.f}sync();curves();arrow();sim()};
+hot?.snapshot?.(()=>({P,M,pre,v:vdcDemo,f:R?T/R.t.at(-1):null}));
+hot?.ready?hot.ready(boot):boot(hot?.data);
+}
+</script></body></html>
