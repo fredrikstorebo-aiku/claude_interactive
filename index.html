@@ -30,7 +30,7 @@ svg{display:block;width:100%;touch-action:pan-y}svg text{font:13px Barlow,sans-s
 <header class="band" style="padding-block:28px">
 <h1>How the V/f controller starts the motor</h1>
 <p>Every 0.1 ms the function <code>vfController</code> decides how fast the voltage should rotate and how strong it should be. Pick a start-up below, then drag along the charts to see what the code is doing at that moment.</p>
-<p class="small"><strong>Test version only.</strong> The magnetism limit uses the measured motor voltage, which a real subsea drive does not have. The settings and the motor here are <strong>assumed</strong>, because the real <code>Param.CTRL.VF</code> values are not in the file. Use the page to learn the logic, not to tune the drive.</p>
+<p class="small"><strong>Test version only.</strong> The magnetism limit uses the measured motor voltage, which a real subsea drive does not have. The default settings follow the simulation model’s controller. The motor, network and pump are a <strong>simplified equivalent</strong> of those in the model. Use the page to learn the logic; do not use it to tune a drive.</p>
 </header>
 
 <style>
@@ -64,7 +64,8 @@ svg{display:block;width:100%;touch-action:pan-y}svg text{font:13px Barlow,sans-s
 
 <section class="band">
 <h2>Voltage follows frequency, with a push at low speed</h2>
-<p>A motor needs about 200 V per hertz to stay normally magnetised. At low speed the cable and windings eat much of that, so the code adds a boost. The step-up transformer sets a ceiling, and at the lowest frequencies the ceiling can take most of the boost away.</p>
+<p>A motor needs about 200 V per hertz to stay normally magnetised. The cable and network resistance, about 0.07 per unit, uses up a share of the voltage that matters most at low speed, so the code adds a boost.</p>
+<p>At the lowest frequencies it is the step-up transformer ceiling, not the boost, that sets the voltage. At 2.7 Hz the V/f line plus boost asks for about 2144 V, but the transformer allows only about 1712 V. With the default settings the ceiling stops mattering above about 3.7 Hz.</p>
 <div class="two"><div><div class="row" style="margin-bottom:10px"><button id="zLow" aria-pressed="true">Low speed</button><button id="zAll" aria-pressed="false">Full range</button></div><figure id="cB"></figure></div><div class="ctl" id="kB"></div></div>
 </section>
 
@@ -99,12 +100,12 @@ svg{display:block;width:100%;touch-action:pan-y}svg text{font:13px Barlow,sans-s
 
 <style>#set{display:grid;gap:12px 24px;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));margin-top:20px}#set label{display:grid;grid-template-columns:1fr 7.2em;gap:2px 10px;align-items:center;font-size:14px;line-height:1.3}#set input{font-size:16px;height:44px;width:100%;padding:0 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg)}#set code{display:block;font-weight:500}
 #edge{display:grid;gap:22px 40px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));margin-top:20px}#edge p{margin-top:6px}
-table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;width:100%}td,th{padding:6px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}.scroll{overflow-x:auto}summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:600}</style>
+table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;width:100%}td,th{padding:6px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}.scroll{overflow-x:auto}ul{margin:10px 0 0;padding-left:22px;max-width:68ch}li+li{margin-top:4px}summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:600}</style>
 <section class="band">
 <h2>Behaviour to know about</h2>
 <div id="edge">
-<div><h3>A stuck pump never times out</h3><p>If the motor does not break away, the current stays at the limit, the clock stays paused and the frequency stays at <code>fStart</code>. This function has no stall check or trip. Try “Stuck pump” at the top.</p></div>
-<div><h3>A low limit stops the run short</h3><p>If the load needs more current than <code>iLim</code> allows, the clock pauses for good and the motor settles below <code>fEnd</code>. The current-limit flag is the clearest sign.</p></div>
+<div><h3>A stuck pump never times out</h3><p>If the motor does not break away, the current climbs to the limit, the clock stays paused and the frequency stays at or just above <code>fStart</code>. This function has no stall check or trip. Try “Stuck pump” at the top.</p></div>
+<div><h3>A low limit stops the run short</h3><p>If the load needs more current than <code>iLim</code> allows, the clock pauses for good and the motor settles below <code>fEnd</code>. The current-limit flag is the clearest sign. Set far too low, the limit also keeps the motor from breaking away: in this model that happens below about 345 A.</p></div>
 <div><h3>The DC removal trusts the sensor</h3><p>A constant error in the current measurement looks like DC. The loop would then create a real DC current to cancel it. The correction voltages <code>vDcA</code> and <code>vDcB</code> also have no upper limit.</p></div>
 <div><h3>The magnetism flag is slow to clear</h3><p><code>status(3)</code> is 1 whenever any magnetism cut remains, even after the motor is back below its limit and the cut is only fading out.</p></div>
 </div>
@@ -112,11 +113,18 @@ table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;
 
 <section class="band zone">
 <h2>All settings</h2>
-<p>Type your own <code>Param.CTRL.VF</code> values here and every chart follows. Only the 10 kV, 50 Hz, 0.1 ms, 1 s wait, 2 ms, 20 ms and 5 Hz values come from the comments in the code.</p>
+<p>Every default here is the simulation model’s own <code>Param.CTRL.VF</code> value, and so is the fixed 0.1 ms step. Type other values and every chart follows. The examples at the top change some of them, and “Reset all settings” brings the model defaults back.</p>
 <div id="set"></div>
 <div class="row" style="margin-top:18px"><button id="reset">Reset all settings</button></div>
 <details><summary>The simulated run as a table</summary><div class="scroll"><table id="tab"></table></div></details>
-<details><summary>About the simulated motor</summary><p>A linear induction motor (10 kV, 190 A peak base) behind a cable, driving a pump whose torque grows with speed squared, plus breakaway friction. Iron saturation, cable capacitance, transformers and drive switching are left out, so real currents during over-magnetising would be higher. The controller is a direct translation of the MATLAB code, run at its real 0.1 ms step.</p></details>
+<details><summary>About the simulated motor</summary>
+<p>A linear induction motor behind a series resistance and reactance, driving a pump. Values are per unit on 10 kV and 190 A peak, which gives 42.97 Ω and 7407 Nm. Reactances are at 50 Hz.</p>
+<ul><li>Motor group, two motors in parallel with one pole pair: stator resistance 0.0062, rotor resistance 0.0043, leakage 0.056 on each side, magnetising reactance 1.72.</li>
+<li>Network between drive and motor: resistance 0.066, reactance 0.098. With the stator, the resistance is about 0.07.</li>
+<li>Inertia constant: 0.49 s.</li>
+<li>Pump: torque is 1.7 × speed squared, about 1.2 or 8900 Nm at 42.1 Hz. Breakaway torque is 0.35, about 25 % of rated, and fades as the motor turns.</li></ul>
+<p>The motor voltage input is phase-to-neutral, as in the model. Left out are the transformers and their magnetising current, iron saturation, cable capacitance and drive switching. Real currents during over-magnetising would therefore be higher.</p>
+<p>The controller is a direct translation of the MATLAB code, run at its real 0.1 ms step.</p></details>
 </section>
 </main>
 <script id="eng">
@@ -170,14 +178,16 @@ function vfStep(m,iA,iB,uA,uB,P){
   m.vB=vPk*Math.sin(m.thetaV)+m.vDcB-dcOn*P.kpDc*m.iDcB;
   m.fProfile=fProfile;m.fOut=fOut;m.dfProp=dfProp;m.lim=lim?1:0;m.flux=cap||m.kPsi>0?1:0;m.dcOn=dcOn;
 }
-// ---- Assumed settings: the real ones live in Param.CTRL.VF ----
-const P0={Ts:1e-4,Vn:10000,fn:50,tWait:1,tMag:1.5,tMagHold:1.5,fStart:3,fEnd:50,tAcc:12,tJerk:3,Vboost:500,fBoostEnd:15,kVf:1,
-  psiMaxCmdPu:1.6,psiMotorMaxPu:1.1,kiPsi:2,iLim:260,kiVLim:2,kpLim:.01,kiLim:.05,tIfilt:.002,tIR:.02,tDc:1,fDcOn:5,kpDc:1,kiDc:1};
-// ---- Stand-in plant: linear induction motor behind a cable, driving a pump ----
-const M0={load:.8,stick:.15,H:.6,Rc:.02,Lc:.05,vdc:0};
+// ---- Default controller settings, as in the simulation model ----
+const P0={Ts:1e-4,Vn:10000,fn:50,tWait:1,tMag:.3,tMagHold:.7,fStart:2.7,fEnd:42.1,tAcc:8,tJerk:1,Vboost:1624,fBoostEnd:42.1,kVf:1.155,
+  psiMaxCmdPu:3.17,psiMotorMaxPu:1,kiPsi:5,iLim:482,kiVLim:20,kpLim:.005,kiLim:.1,tIfilt:.002,tIR:.02,tDc:.5,fDcOn:5,kpDc:10,kiDc:10};
+// ---- Stand-in plant, per unit on 10 kV and 190 A peak (Zb = 42.97 ohm, torque base 7407 Nm), reactances at 50 Hz ----
+// Rs,Rr,Ll,Lm: motor group (two in parallel), Ll is used for stator and rotor. Rc,Lc: network between drive and motor.
+// H: inertia [s]. load: pump torque = load*w^2. stick: breakaway torque, fading with speed. vdc: DC leaking from the drive [V].
+const M0={Rs:.0062,Rr:.0043,Ll:.056,Lm:1.72,Rc:.066,Lc:.098,H:.49,load:1.7,stick:.35,vdc:0};
 function simulate(P,M,n=900){
   const wb=2*Math.PI*50,Vb=10000*Math.sqrt(2/3),Ib=190,Zb=Vb/Ib;
-  const Rs=.01,Rr=.012,Ll=.1,Lm=3.5,Lr=Lm+Ll,kr=Lm/Lr,R=Rs+M.Rc,sL=Ll+M.Lc+kr*Ll,Ts=P.Ts;
+  const {Rs,Rr,Ll,Lm}=M,Lr=Lm+Ll,kr=Lm/Lr,R=Rs+M.Rc,sL=Ll+M.Lc+kr*Ll,Ts=P.Ts;
   const tEnd=Math.min(P.tWait+P.tMag+P.tMagHold+P.tAcc*1.35+3,90),N=Math.round(tEnd/Ts),every=Math.max(1,Math.floor(N/n));
   const m=newMem(P);let ia=0,ib=0,fa=0,fb=0,w=0,ua=0,ub=0;
   const keys=['phase','fProfile','fOut','V','vMotorF','iFilt','kPsi','kVred','dfInt','dfProp','lim','flux','dcOn','Vbase','vCap','Vcapd','Vpsi','Vramp','thetaV','tProfile','iDcA','iDcB','vDcA','vDcB'];
@@ -210,24 +220,24 @@ function simulate(P,M,n=900){
 </script><script>
 {
 const $=i=>document.getElementById(i),C={out:'var(--out)',meas:'var(--meas)',third:'var(--third)',mute:'var(--mute)'};
-let P={...P0},M={...M0},pre=0,T=null,R=null,DC=null,vdcDemo=60,zoom='low';
+let P={...P0},M={...M0},pre=0,T=null,R=null,DC=null,vdcDemo=150,zoom='low';
 const D={ // key:[meaning,unit,min,max,step]
-tWait:['Wait with zero voltage','s',0,5,.1],tMag:['Time to turn the voltage up','s',.1,6,.1],tMagHold:['Hold time after that','s',0,6,.1],
-fStart:['Lowest frequency','Hz',.5,8,.1],fEnd:['Final frequency','Hz',10,60,1],tAcc:['Speed-up time','s',1,40,.5],tJerk:['Length of each soft end','s',0,10,.1],
-Vn:['Normal motor voltage','V',1000,15000,100],fn:['Normal frequency','Hz',40,60,1],kVf:['V/f scaling','× normal',.7,1.3,.01],
-Vboost:['Boost at 0 Hz','V',0,1500,10],fBoostEnd:['Boost gone at','Hz',1,30,.5],psiMaxCmdPu:['Transformer ceiling','× normal V/Hz',1,3,.05],
-psiMotorMaxPu:['Motor magnetism limit','× normal V/Hz',.8,1.6,.01],kiPsi:['Magnetism cut speed','1/s',0,10,.1],
-iLim:['Current limit','A pk',60,400,5],kiVLim:['Voltage cut speed','1/s',0,10,.1],kpLim:['Quick frequency cut','Hz/A',0,.05,.001],kiLim:['Slow frequency cut','Hz/(A·s)',0,.3,.01],
+tWait:['Wait with zero voltage','s',0,5,.1],tMag:['Time to turn the voltage up','s',.1,3,.1],tMagHold:['Hold time after that','s',0,3,.1],
+fStart:['Lowest frequency','Hz',.5,8,.1],fEnd:['Final frequency','Hz',10,60,.1],tAcc:['Speed-up time','s',1,40,.5],tJerk:['Length of each soft end','s',0,10,.1],
+Vn:['Normal motor voltage','V',1000,15000,100],fn:['Normal frequency','Hz',40,60,1],kVf:['V/f scaling','× normal',.7,1.3,.005],
+Vboost:['Boost at 0 Hz','V',0,3000,8],fBoostEnd:['Boost gone at','Hz',1,60,.1],psiMaxCmdPu:['Transformer ceiling','× normal V/Hz',1,4,.01],
+psiMotorMaxPu:['Motor magnetism limit','× normal V/Hz',.8,1.6,.01],kiPsi:['Magnetism cut speed','1/s',0,20,.1],
+iLim:['Current limit','A pk',100,800,2],kiVLim:['Voltage cut speed','1/s',0,40,.5],kpLim:['Quick frequency cut','Hz/A',0,.05,.001],kiLim:['Slow frequency cut','Hz/(A·s)',0,.5,.01],
 tIfilt:['Current smoothing','s',.0005,.05,.0005],tIR:['Voltage smoothing','s',.001,.2,.001],
-tDc:['DC averaging time','s',.1,5,.1],fDcOn:['DC removal starts above','Hz',0,20,.5],kpDc:['Quick DC correction','V/A',0,3,.1],kiDc:['Slow DC correction','V/(A·s)',0,3,.1]};
-const DM={load:['Pump load at full speed','× rated torque',0,1.1,.05],stick:['Breakaway friction','× rated torque',0,.8,.05]};
-const pres=[
-['Normal start',{},{},'Voltage ramps up, the motor breaks away at 3 Hz, then the frequency follows the S-curve. Early on, the magnetism limit trims the voltage because the boost is no longer needed once the motor turns.',.34],
-['Low current limit',{iLim:170},{},'The limit is set just below what the pump needs at full speed. The S-curve clock pauses near the top and the motor never quite reaches 50 Hz.',.75],
-['Ramp too fast',{tAcc:3,tJerk:.8,iLim:200},{H:1.5},'A heavy rotor is asked to speed up in 3 seconds. The current hits its limit, so the clock keeps pausing and the output falls behind the original schedule.',.62],
-['Stuck pump',{},{stick:.6},'Breakaway friction is too high for the available current. The controller holds the limit at 3 Hz and waits without end.',.4],
-['Strong boost',{Vboost:1200,psiMaxCmdPu:2.5},{},'With a big boost and a high transformer ceiling, the motor voltage per hertz goes far above normal. The magnetism limit then cuts more than half of the voltage.',.22],
-['DC offset',{},{vdc:60},'The drive leaks 60 V of DC. The current size ripples until the frequency passes 5 Hz, and then the DC removal takes it out.',.27]];
+tDc:['DC averaging time','s',.1,5,.1],fDcOn:['DC removal starts above','Hz',0,20,.5],kpDc:['Quick DC correction','V/A',0,20,.5],kiDc:['Slow DC correction','V/(A·s)',0,20,.5]};
+const DM={load:['Pump load at 50 Hz','× base torque',0,2.5,.05],stick:['Breakaway friction','× base torque',0,1,.05]};
+const pres=[ // name, settings, plant, story, cursor as a fraction of the run
+['Normal start',{},{},'The transformer ceiling holds the voltage at about 1712 V, the motor breaks away during the hold step, and the frequency then follows the S-curve to 42.1 Hz. The magnetism limit trims the voltage for most of the climb, because a turning motor needs less boost than a standing one.',.2],
+['Low current limit',{iLim:262},{stick:.15},'The limit is 262 A, just below the 269 A the pump needs at 42.1 Hz. The S-curve clock pauses near the top and the output settles at about 41.5 Hz. The breakaway friction is also lowered here, because at the normal friction this limit would keep the motor from starting at all.',.76],
+['Ramp too fast',{tAcc:1,tJerk:.2},{},'The motor is asked to speed up in 1 second. The motor slips and almost stops at first, the current overshoots its limit, the clock pauses several times and the output arrives a little behind the original schedule. The limiter needs time to act, so the first current peak goes well above the limit.',.37],
+['Stuck pump',{},{stick:.6},'Breakaway friction is higher than the motor can overcome. The current reaches its limit just as the frequency starts to climb, so the controller stops at about 3.1 Hz and holds 482 A without end.',.4],
+['Strong boost',{Vboost:3000,psiMaxCmdPu:4},{},'With a big boost and a high transformer ceiling, the motor breaks away sooner but its voltage per hertz overshoots to about 1.5 times normal. The current limit trims the voltage first, and the magnetism limit then cuts up to 73 % of it.',.14],
+['DC offset',{},{vdc:150},'The drive leaks 150 V of DC, which makes the current size ripple. Once the frequency passes 5 Hz, at about 2.9 s, the DC removal switches on and the ripple fades over the next two seconds.',.2]];
 const fmt=(v,d)=>v==null||!isFinite(v)?'–':(+v).toFixed(d).replace(/^-(0(\.0+)?)$/,'$1');
 const sf=v=>String(+(+v).toPrecision(4));
 // ---------- charts ----------
@@ -292,7 +302,7 @@ function now(){
   const act=!p||!lim?-1:p<3?0:low?2:1;[...$('rules').children].forEach((e,k)=>e.classList.toggle('on',k===act));
   St.push(['Read the measurements','Current and motor voltage are turned into two smooth numbers.',`iFilt   = ${fmt(g('iFilt'),0)} A\nvMotorF = ${fmt(g('vMotorF'),0)} V`]);
   const e=[P.tWait,P.tMag,P.tMagHold][p];
-  St.push([`Start-up step ${p}: ${names[p].toLowerCase()}`,['Zero voltage goes out and the rest of the code is skipped.','The voltage is turned up like a dimmer at the lowest frequency.','The voltage is full for this frequency. Magnetism builds and the motor breaks away.',g('tProfile')>=P.tAcc?'The S-curve is finished, so the frequency stays at its end value.':'The frequency follows the S-curve.'][p],
+  St.push([`Start-up step ${p}: ${names[p].toLowerCase()}`,['Zero voltage goes out and the rest of the code is skipped.','The voltage is turned up like a dimmer at the lowest frequency.','The turn-up is finished. Magnetism builds so that the motor can break away.',g('tProfile')>=P.tAcc?'The S-curve is finished, so the frequency stays at its end value.':lim?'The S-curve clock is paused.':'The frequency follows the S-curve.'][p],
    p<3?`if phase == ${p} && tPhase >= ${['P.tWait','P.tMag','P.tMagHold'][p]} (${sf(e)} s)`:`tProfile = ${fmt(g('tProfile'),2)} of ${sf(P.tAcc)} s`]);
   if(p){
    const c=[['Current is too high while magnetising, so the voltage is lowered.','kVred = clamp(kVred + Ts*P.kiVLim*iErr/P.iLim, 0, 0.9)'],['Current is too high, so the clock pauses and the frequency drops.','dfProp = -P.kpLim*max(iErr, 0)\ndfInt  = clamp(dfInt - P.kiLim*iErr*Ts, ...)'],['Current is too high at the lowest frequency, so the clock pauses and the voltage is lowered.','kVred = min(kVred + Ts*P.kiVLim*iErr/P.iLim, 0.9)']];
@@ -310,9 +320,9 @@ function curves(){
   const tj=Math.min(Math.max(P.tJerk,P.Ts),.5*P.tAcc),a=(P.fEnd-P.fStart)/(P.tAcc-tj);
   chart('cS',{x:[0,P.tAcc],xs,xu:'s',xl:false,h:170,title:'Planned frequency',u:'Hz',cur:Math.min(ch.cS?.cur??P.tAcc*.3,P.tAcc),on:x=>{ch.cA.cur=x;cursor(ch.cA)},s:[{n:'fProfile',y:f,c:C.out}]});
   chart('cA',{x:[0,P.tAcc],xs,xu:'s',h:130,title:'How fast it climbs',u:'Hz/s',d:2,cur:ch.cS.cur,on:x=>{ch.cS.cur=x;cursor(ch.cS)},s:[{n:'slope',y:xs.map(t=>a*clamp(Math.min(t,P.tAcc-t)/tj,0,1)),c:C.out}]});
-  const top=zoom==='low'?Math.min(P.fEnd,Math.max(12,P.fBoostEnd*1.25)):P.fEnd,fs=[...Array(n+1)].map((_,i)=>P.fStart+i/n*(top-P.fStart)),vh=P.Vn/P.fn;
+  const top=zoom==='low'?Math.min(P.fEnd,Math.max(10,P.fStart*2)):P.fEnd,fs=[...Array(n+1)].map((_,i)=>P.fStart+i/n*(top-P.fStart)),vh=P.Vn/P.fn;
   const B=fs.map(q=>P.Vboost*Math.max(0,1-q/P.fBoostEnd)+P.kVf*vh*q),K=fs.map(q=>P.psiMaxCmdPu*vh*q);
-  chart('cB',{x:[P.fStart,top],xs:fs,xu:'Hz',h:300,title:'Voltage command',u:'V',d:0,cur:clamp(ch.cB?.cur??P.fStart+1,P.fStart,top),s:[{n:'transformer ceiling',y:K,c:C.mute,dash:1},{n:'V/f only, no boost',y:fs.map(q=>P.kVf*vh*q),c:C.third},{n:'command',y:B.map((v,i)=>Math.min(v,K[i])),c:C.out}],y:[0,Math.max(...B)*1.25]});
+  chart('cB',{x:[P.fStart,top],xs:fs,xu:'Hz',h:300,title:'Voltage command',u:'V',d:0,cur:clamp(ch.cB?.cur??P.fStart,P.fStart,top),s:[{n:'transformer ceiling',y:K,c:C.mute,dash:1},{n:'V/f only, no boost',y:fs.map(q=>P.kVf*vh*q),c:C.third},{n:'command',y:B.map((v,i)=>Math.min(v,K[i])),c:C.out}],y:[0,Math.max(...B)*1.25]});
 }
 function dcChart(){
   const x=[0,DC.on.t.at(-1)],j=DC.on.fOut.findIndex(v=>v>P.fDcOn);
@@ -327,7 +337,7 @@ function arrow(){
    h+=`<line x1="${-140*ux}" y1="${-140*uy}" x2="${140*ux}" y2="${140*uy}" stroke="var(--line)"/><line x1="${cx*s}" y1="${-cy*s}" x2="${px}" y2="${py}" stroke="var(--mute)" stroke-dasharray="3 4"/><line x2="${px}" y2="${py}" stroke="${cols[k]}" stroke-width="7" stroke-linecap="round"/><text x="${156*ux}" y="${156*uy+5}" text-anchor="middle" style="font-size:17px;font-weight:600;fill:var(--ink)">${n}</text>`});
   const x=cx*s,y=-cy*s,b=Math.atan2(y,x);h+=`<line x2="${x}" y2="${y}" stroke="var(--ink)" stroke-width="3"/><path d="M${x} ${y}L${x-13*Math.cos(b-.4)} ${y-13*Math.sin(b-.4)}L${x-13*Math.cos(b+.4)} ${y-13*Math.sin(b+.4)}Z" fill="var(--ink)"/>`;
   $('dial').innerHTML=h;$('ang').value=ang;$('len').value=len;$('angO').textContent=fmt(ang,0)+'°';$('lenO').textContent=fmt(len,0)+' V';
-  $('abc').textContent=`vA = vPk*cos(thetaV) = ${fmt(cx,0)} V\nvB = vPk*sin(thetaV) = ${fmt(cy,0)} V\na  = vA                       = ${fmt(v[0],0)} V\nb  = -0.5*vA + sqrt(3)/2*vB   = ${fmt(v[1],0)} V\nc  = -0.5*vA - sqrt(3)/2*vB   = ${fmt(v[2],0)} V`;
+  $('abc').textContent=`vA = vPk*cos(thetaV) = ${fmt(cx,0)} V\nvB = vPk*sin(thetaV) = ${fmt(cy,0)} V\na = vA = ${fmt(v[0],0)} V\nb = -0.5*vA + sqrt(3)/2*vB = ${fmt(v[1],0)} V\nc = -0.5*vA - sqrt(3)/2*vB = ${fmt(v[2],0)} V`;
   const xs=[...Array(181)].map((_,i)=>i*2);
   chart('cW',{x:[0,360],xs,xu:'°',h:210,title:'One turn of the arrow',u:'V',d:0,y:[-8600,8600],on:x=>{ang=x;arrow()},s:nm.map((n,k)=>({n:'phase '+n,c:cols[k],y:xs.map(q=>len*Math.cos((q-120*k)*Math.PI/180))}))});
   ch.cW.cur=ang;cursor(ch.cW);
@@ -336,7 +346,7 @@ let drag=0;const pt=e=>{const r=$('dial').getBoundingClientRect(),x=(e.clientX-r
 $('dial').onpointerdown=e=>{drag=1;$('dial').setPointerCapture(e.pointerId);pt(e)};$('dial').onpointermove=e=>drag&&pt(e);$('dial').onpointerup=$('dial').onpointercancel=()=>drag=0;
 $('ang').oninput=e=>{ang=+e.target.value;arrow()};$('len').oninput=e=>{len=+e.target.value;arrow()};
 // ---------- controls ----------
-const ctl=(box,keys)=>{$(box).innerHTML=keys.map(k=>{const m=k in DM,d=k==='vdc'?['DC leaking from the drive','V',0,150,5]:m?DM[k]:D[k];return`<label for="${box}${k}"><span>${d[0]}${m||k==='vdc'?'':` <code>${k}</code>`}</span><output></output><input type="range" id="${box}${k}" data-k="${k}" data-u="${d[1]}" min="${d[2]}" max="${d[3]}" step="${d[4]}"></label>`}).join('')};
+const ctl=(box,keys)=>{$(box).innerHTML=keys.map(k=>{const m=k in DM,d=k==='vdc'?['DC leaking from the drive','V',0,300,5]:m?DM[k]:D[k];return`<label for="${box}${k}"><span>${d[0]}${m||k==='vdc'?'':` <code>${k}</code>`}</span><output></output><input type="range" id="${box}${k}" data-k="${k}" data-u="${d[1]}" min="${d[2]}" max="${d[3]}" step="${d[4]}"></label>`}).join('')};
 ctl('kS',['fStart','fEnd','tAcc','tJerk']);ctl('kB',['Vboost','fBoostEnd','kVf','psiMaxCmdPu']);ctl('kL',['iLim','kiVLim','kpLim','kiLim','load','stick']);ctl('kC',['vdc','fDcOn','kpDc','kiDc','tDc']);
 $('set').innerHTML=Object.entries(D).map(([k,d])=>`<label for="n${k}"><span><code>${k}</code>${d[0]}, ${d[1]}</span><input type="number" inputmode="decimal" id="n${k}" data-k="${k}" min="0" step="any"></label>`).join('');
 $('presets').innerHTML=pres.map((p,i)=>`<button data-i="${i}">${p[0]}</button>`).join('');
@@ -364,8 +374,8 @@ function done(k,r){if(k==='main'){const frac=want??(T/(R?.t.at(-1)||1));want=nul
 try{const u=URL.createObjectURL(new Blob([$('eng').textContent+`;onmessage=({data:j})=>{postMessage(['main',simulate(j.P,j.M)]);postMessage(['on',simulate(j.P,{...j.M,vdc:j.v})]);postMessage(['off',simulate({...j.P,kpDc:0,kiDc:0},{...j.M,vdc:j.v})])}`],{type:'text/javascript'}));W=new Worker(u);W.onmessage=e=>done(...e.data);W.onerror=()=>{W=null;busy=false;sim()}}catch{W=null}
 function go(j){busy=true;if(W)W.postMessage(j);else setTimeout(()=>{const o=jobs(j);for(const k of['main','on','off'])done(k,o[k])})}
 function sim(){const j={P:{...P},M:{...M},v:vdcDemo};if(busy)next=j;else go(j)}
-const hot=window.claude?.hot,boot=d=>{if(d?.P){P={...P0,...d.P};M={...M0,...d.M};pre=d.pre;vdcDemo=d.v;want=d.f}sync();curves();arrow();sim()};
-hot?.snapshot?.(()=>({P,M,pre,v:vdcDemo,f:R?T/R.t.at(-1):null}));
+const hot=window.claude?.hot,boot=d=>{if(d?.r===2){P={...P0,...d.P};M={...M0,...d.M};pre=d.pre;vdcDemo=d.v;want=d.f}sync();curves();arrow();sim()};
+hot?.snapshot?.(()=>({r:2,P,M,pre,v:vdcDemo,f:R?T/R.t.at(-1):null}));
 hot?.ready?hot.ready(boot):boot(hot?.data);
 }
 </script></body></html>
