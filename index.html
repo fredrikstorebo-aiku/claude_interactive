@@ -30,7 +30,7 @@ svg{display:block;width:100%;touch-action:pan-y}svg text{font:13px Barlow,sans-s
 <header class="band" style="padding-block:28px">
 <h1>How the V/f controller starts the motor</h1>
 <p>Every 0.1 ms the function <code>vfController</code> decides how fast the voltage should rotate and how strong it should be. Pick a start-up below, then drag along the charts to see what the code is doing at that moment.</p>
-<p class="small"><strong>Test version only.</strong> The magnetism limit uses the measured motor voltage, which a real subsea drive does not have. The default settings follow the simulation model’s controller. The motor, network and pump are a <strong>simplified equivalent</strong> of those in the model. Use the page to learn the logic; do not use it to tune a drive.</p>
+<p class="small"><strong>Test version only.</strong> The magnetism limit uses the measured motor voltage, which a real drive with a long cable does not have. The default settings follow the simulation model’s controller. The motor, network and pump are a <strong>simplified equivalent</strong> of those in the model. Use the page to learn the logic; do not use it to tune a drive.</p>
 </header>
 
 <style>
@@ -66,7 +66,7 @@ svg{display:block;width:100%;touch-action:pan-y}svg text{font:13px Barlow,sans-s
 <h2>Voltage follows frequency, with a push at low speed</h2>
 <p>A motor needs about 200 V per hertz to stay normally magnetised. The cable and network resistance, about 0.07 per unit, uses up a share of the voltage that matters most at low speed, so the code adds a boost.</p>
 <p>At the lowest frequencies it is the step-up transformer ceiling, not the boost, that sets the voltage. At 2.7 Hz the V/f line plus boost asks for about 2144 V, but the transformer allows only about 1712 V. With the default settings the ceiling stops mattering above about 3.7 Hz.</p>
-<div class="two"><div><div class="row" style="margin-bottom:10px"><button id="zLow" aria-pressed="true">Low speed</button><button id="zAll" aria-pressed="false">Full range</button></div><figure id="cB"></figure></div><div class="ctl" id="kB"></div></div>
+<div class="two"><div><div class="row" style="margin-bottom:10px"><button id="zLow" aria-pressed="true">Low speed</button><button id="zAll" aria-pressed="false">Full range</button></div><figure id="cB"></figure><p class="small">The command’s voltage per hertz is highest at <code>fStart</code> and falls as the frequency rises, while the boost fades. With the default settings it first stays level at the transformer ceiling, up to about 3.7 Hz.</p></div><div class="ctl" id="kB"></div></div>
 </section>
 
 <style>#rules{display:grid;gap:10px;margin-top:20px;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}#rules div{padding:14px 16px;border:2px solid var(--line);border-radius:6px;background:var(--bg)}#rules div.on{border-color:var(--meas)}#rules p{font-size:15px}#rules em{font-style:normal;font-weight:600;font-size:14px;visibility:hidden}#rules .on em{visibility:visible}</style>
@@ -106,6 +106,7 @@ table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;
 <div id="edge">
 <div><h3>A stuck pump never times out</h3><p>If the motor does not break away, the current climbs to the limit, the clock stays paused and the frequency stays at or just above <code>fStart</code>. This function has no stall check or trip. Try “Stuck pump” at the top.</p></div>
 <div><h3>A low limit stops the run short</h3><p>If the load needs more current than <code>iLim</code> allows, the clock pauses for good and the motor settles below <code>fEnd</code>. The current-limit flag is the clearest sign. Set far too low, the limit also keeps the motor from breaking away: in this model that happens below about 345 A.</p></div>
+<div><h3>The current limit can push itself down</h3><p>When the limiter lowers the frequency, the boost makes the voltage per hertz go up. With a long boost and a fast ramp, the magnetism then swings, the motor slips and draws even more current, and the frequency can fall all the way back to <code>fStart</code>. A shorter boost (lower <code>fBoostEnd</code>) weakens the effect. Try “Limiter runaway” at the top.</p></div>
 <div><h3>The DC removal trusts the sensor</h3><p>A constant error in the current measurement looks like DC. The loop would then create a real DC current to cancel it. The correction voltages <code>vDcA</code> and <code>vDcB</code> also have no upper limit.</p></div>
 <div><h3>The magnetism flag is slow to clear</h3><p><code>status(3)</code> is 1 whenever any magnetism cut remains, even after the motor is back below its limit and the cut is only fading out.</p></div>
 </div>
@@ -113,7 +114,8 @@ table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;
 
 <section class="band zone">
 <h2>All settings</h2>
-<p>Every default here is the simulation model’s own <code>Param.CTRL.VF</code> value, and so is the fixed 0.1 ms step. Type other values and every chart follows. The examples at the top change some of them, and “Reset all settings” brings the model defaults back.</p>
+<p>The defaults are the simulation model’s values for one operating case: a motor group of 2 × 1350 kW, a 30 km cable and 20 °C. <code>Vboost</code>, <code>kVf</code>, <code>iLim</code> and <code>psiMaxCmdPu</code> are derived for that case and change with the motor, the cable length and the temperature.</p>
+<p>Type other values and every chart follows. The examples at the top change some of them, and “Reset all settings” brings the model defaults back.</p>
 <div id="set"></div>
 <div class="row" style="margin-top:18px"><button id="reset">Reset all settings</button></div>
 <details><summary>The simulated run as a table</summary><div class="scroll"><table id="tab"></table></div></details>
@@ -233,10 +235,12 @@ tDc:['DC averaging time','s',.1,5,.1],fDcOn:['DC removal starts above','Hz',0,20
 const DM={load:['Pump load at 50 Hz','× base torque',0,2.5,.05],stick:['Breakaway friction','× base torque',0,1,.05]};
 const pres=[ // name, settings, plant, story, cursor as a fraction of the run
 ['Normal start',{},{},'The transformer ceiling holds the voltage at about 1712 V, the motor breaks away during the hold step, and the frequency then follows the S-curve to 42.1 Hz. The magnetism limit trims the voltage for most of the climb, because a turning motor needs less boost than a standing one.',.2],
-['Low current limit',{iLim:262},{stick:.15},'The limit is 262 A, just below the 269 A the pump needs at 42.1 Hz. The S-curve clock pauses near the top and the output settles at about 41.5 Hz. The breakaway friction is also lowered here, because at the normal friction this limit would keep the motor from starting at all.',.76],
+['Short boost',{fBoostEnd:10},{},'The boost now ends at 10 Hz instead of 42.1 Hz, and the start is almost the same: breakaway at 1.33 s, a 431 A current peak and a final speed of 41.8 Hz. The transformer ceiling sets the voltage at 2.7 Hz either way, so the boost is only needed for breakaway. The largest magnetism cut drops only from 65 % to 63 %, but it is over at about 8.5 s instead of 9.2 s. If the boost ends below about 6.4 Hz, the motor no longer breaks away.',.2],
+['Low current limit',{iLim:262},{stick:.15},'The limit is 262 A, just below the 269 A the pump needs at 42.1 Hz. The S-curve clock pauses near the top and the output settles at about 41.5 Hz. The breakaway friction is also lowered here, because at the normal friction this limit would keep the motor from starting at all. With the default settings the motor pulls only a little harder at the lowest frequency than breakaway needs, so a lower current limit stops it.',.76],
 ['Ramp too fast',{tAcc:1,tJerk:.2},{},'The motor is asked to speed up in 1 second. The motor slips and almost stops at first, the current overshoots its limit, the clock pauses several times and the output arrives a little behind the original schedule. The limiter needs time to act, so the first current peak goes well above the limit.',.37],
+['Limiter runaway',{tAcc:3,tJerk:.5,iLim:350},{},'A fast ramp meets a 350 A limit. Each time the limiter lowers the frequency, the boost raises the voltage per hertz. The magnetism then swings from far too strong to far too weak, the motor slips, and the current shoots up to more than 700 A, so the limiter cuts again. The output keeps falling back to about 3 Hz, never gets above about 11 Hz and has not recovered when the run ends. Set “Boost gone at” to 10 Hz and the same ramp reaches 42.1 Hz.',.385],
 ['Stuck pump',{},{stick:.6},'Breakaway friction is higher than the motor can overcome. The current reaches its limit just as the frequency starts to climb, so the controller stops at about 3.1 Hz and holds 482 A without end.',.4],
-['Strong boost',{Vboost:3000,psiMaxCmdPu:4},{},'With a big boost and a high transformer ceiling, the motor breaks away sooner but its voltage per hertz overshoots to about 1.5 times normal. The current limit trims the voltage first, and the magnetism limit then cuts up to 73 % of it.',.14],
+['Strong boost',{Vboost:3000,psiMaxCmdPu:4},{},'With a big boost and a high transformer ceiling, the motor breaks away sooner but its voltage per hertz overshoots to about 1.5 times normal. The current limit trims the voltage first, and the magnetism limit then cuts up to 73 % of it. A ceiling of 4 is above the point where the step-up transformer’s iron saturates (3.0), so a real transformer would saturate here. This page has no transformer model, so the result looks better than reality.',.14],
 ['DC offset',{},{vdc:150},'The drive leaks 150 V of DC, which makes the current size ripple. Once the frequency passes 5 Hz, at about 2.9 s, the DC removal switches on and the ripple fades over the next two seconds.',.2]];
 const fmt=(v,d)=>v==null||!isFinite(v)?'–':(+v).toFixed(d).replace(/^-(0(\.0+)?)$/,'$1');
 const sf=v=>String(+(+v).toPrecision(4));
@@ -374,8 +378,8 @@ function done(k,r){if(k==='main'){const frac=want??(T/(R?.t.at(-1)||1));want=nul
 try{const u=URL.createObjectURL(new Blob([$('eng').textContent+`;onmessage=({data:j})=>{postMessage(['main',simulate(j.P,j.M)]);postMessage(['on',simulate(j.P,{...j.M,vdc:j.v})]);postMessage(['off',simulate({...j.P,kpDc:0,kiDc:0},{...j.M,vdc:j.v})])}`],{type:'text/javascript'}));W=new Worker(u);W.onmessage=e=>done(...e.data);W.onerror=()=>{W=null;busy=false;sim()}}catch{W=null}
 function go(j){busy=true;if(W)W.postMessage(j);else setTimeout(()=>{const o=jobs(j);for(const k of['main','on','off'])done(k,o[k])})}
 function sim(){const j={P:{...P},M:{...M},v:vdcDemo};if(busy)next=j;else go(j)}
-const hot=window.claude?.hot,boot=d=>{if(d?.r===2){P={...P0,...d.P};M={...M0,...d.M};pre=d.pre;vdcDemo=d.v;want=d.f}sync();curves();arrow();sim()};
-hot?.snapshot?.(()=>({r:2,P,M,pre,v:vdcDemo,f:R?T/R.t.at(-1):null}));
+const hot=window.claude?.hot,boot=d=>{if(d?.r===3){P={...P0,...d.P};M={...M0,...d.M};pre=d.pre;vdcDemo=d.v;want=d.f}sync();curves();arrow();sim()};
+hot?.snapshot?.(()=>({r:3,P,M,pre,v:vdcDemo,f:R?T/R.t.at(-1):null}));
 hot?.ready?hot.ready(boot):boot(hot?.data);
 }
 </script></body></html>
